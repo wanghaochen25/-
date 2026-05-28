@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>差压传感器 — 实时数据可视化</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #e2e8f0;
+            --sub: #94a3b8;
+            --accent: #38bdf8;
+            --green: #4ade80;
+            --red: #f87171;
+            --border: #334155;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            background: var(--card);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .header h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--red);
+        }
+
+        .dot.live {
+            background: var(--green);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1
+            }
+
+            50% {
+                opacity: 0.4
+            }
+        }
+
+        .header .info {
+            font-size: 0.8rem;
+            color: var(--sub);
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            padding: 20px 24px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .card .label {
+            font-size: 0.8rem;
+            color: var(--sub);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+
+        .card .value {
+            font-size: 2.2rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .card .unit {
+            font-size: 0.9rem;
+            color: var(--sub);
+            font-weight: 400;
+        }
+
+        .value.dp {
+            color: var(--accent);
+        }
+
+        .value.dp.overrange {
+            color: var(--red);
+            animation: blink 0.6s ease-in-out infinite;
+        }
+
+        @keyframes blink {
+
+            0%,
+            100% {
+                opacity: 1
+            }
+
+            50% {
+                opacity: 0.3
+            }
+        }
+
+        .card.overrange-card {
+            border-color: #f87171 !important;
+            box-shadow: 0 0 12px rgba(248, 113, 113, 0.3);
+        }
+
+        /* 呼吸状态 */
+        .breath-state {
+            font-size: 3rem;
+            font-weight: 800;
+            transition: all 0.25s ease;
+        }
+
+        .breath-state.inhale {
+            color: #38bdf8;
+            text-shadow: 0 0 20px rgba(56, 189, 248, 0.5);
+        }
+
+        .breath-state.exhale {
+            color: #f59e0b;
+            text-shadow: 0 0 20px rgba(245, 158, 11, 0.5);
+        }
+
+        .breath-state.idle {
+            color: var(--sub);
+        }
+
+        .breath-bar {
+            height: 6px;
+            border-radius: 3px;
+            margin-top: 10px;
+            transition: all 0.3s ease;
+            background: var(--border);
+        }
+
+        .breath-bar.inhale {
+            background: linear-gradient(90deg, #38bdf8, #0ea5e9);
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.4);
+        }
+
+        .breath-bar.exhale {
+            background: linear-gradient(90deg, #f59e0b, #d97706);
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
+        }
+
+        .breath-icon {
+            font-size: 2.5rem;
+            transition: transform 0.3s ease;
+        }
+
+        .breath-icon.inhale {
+            transform: scale(1.15);
+        }
+
+        .breath-icon.exhale {
+            transform: scale(0.85);
+        }
+
+        .value.temp {
+            color: var(--green);
+        }
+
+        .charts {
+            padding: 0 24px 24px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        @media (max-width:768px) {
+            .charts {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .chart-box {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            position: relative;
+        }
+        .chart-box.recording-active {
+            border-color: rgba(248,113,113,0.5);
+            box-shadow: inset 0 0 30px rgba(248,113,113,0.08);
+        }
+        .rec-badge {
+            position: absolute;
+            top: 12px;
+            right: 16px;
+            padding: 3px 10px;
+            border-radius: 10px;
+            background: #7f1d1d;
+            color: #fca5a5;
+            font-size: 0.7rem;
+            font-weight: 600;
+            display: none;
+            z-index: 10;
+        }
+        .rec-badge.show { display: block; animation: blink 0.8s ease-in-out infinite; }
+
+        .chart-box h3 {
+            font-size: 0.85rem;
+            color: var(--sub);
+            margin-bottom: 8px;
+        }
+
+        .chart-box canvas {
+            width: 100% !important;
+            height: 300px !important;
+        }
+
+        .status-bar {
+            position: fixed;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+
+        .status-bar.connected {
+            background: #064e3b;
+            color: var(--green);
+            border: 1px solid #065f46;
+        }
+
+        .status-bar.disconnected {
+            background: #450a0a;
+            color: var(--red);
+            border: 1px solid #7f1d1d;
+        }
+
+        /* 记录按钮 */
+        .record-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 24px;
+            border-radius: 24px;
+            border: 2px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.2s;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        .record-btn:hover {
+            border-color: var(--accent);
+        }
+
+        .record-btn:active {
+            transform: scale(0.97);
+        }
+
+        .record-btn.recording {
+            background: #7f1d1d;
+            border-color: var(--red);
+            color: #fca5a5;
+            animation: recPulse 0.8s ease-in-out infinite;
+        }
+
+        @keyframes recPulse {
+
+            0%,
+            100% {
+                box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.5)
+            }
+
+            50% {
+                box-shadow: 0 0 0 12px rgba(248, 113, 113, 0)
+            }
+        }
+
+        .rec-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--red);
+            display: none;
+        }
+
+        .record-btn.recording .rec-dot {
+            display: block;
+            animation: blink 0.6s ease-in-out infinite;
+        }
+
+        .rec-info {
+            font-size: 0.8rem;
+            color: var(--sub);
+            margin-left: 12px;
+            display: none;
+        }
+
+        .rec-info.show {
+            display: inline;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="header">
+        <h1><span class="dot" id="statusDot"></span>差压传感器 SDP8xx</h1>
+        <div style="display:flex;align-items:center;gap:12px">
+            <span class="rec-info" id="recInfo">● 记录中 00:00</span>
+            <button class="record-btn" id="recordBtn"><span class="rec-dot"></span>长按记录</button>
+        </div>
+        <span class="info" id="timeDisplay">--</span>
+    </div>
+
+    <div class="dashboard">
+        <div class="card">
+            <div class="label">差压 Differential Pressure</div>
+            <div class="value dp" id="dpValue">--</div>
+            <div class="unit">Pa</div>
+        </div>
+        <div class="card" id="breathCard">
+            <div class="label">呼吸状态 Breath Phase</div>
+            <div class="breath-state idle" id="breathState">—</div>
+            <div class="breath-bar" id="breathBar"></div>
+        </div>
+        <div class="card">
+            <div class="label">温度 Temperature</div>
+            <div class="value temp" id="tempValue">--</div>
+            <div class="unit">°C</div>
+        </div>
+        <div class="card">
+            <div class="label">数据点数</div>
+            <div class="value" style="color:var(--text)" id="pointCount">0</div>
+            <div class="unit">points</div>
+        </div>
+        <div class="card">
+            <div class="label">采样率</div>
+            <div class="value" style="color:var(--accent)" id="sampleRate">--</div>
+            <div class="unit">Hz</div>
+        </div>
+    </div>
+
+    <div class="charts">
+        <div class="chart-box">
+            <span class="rec-badge" id="recBadge1">● REC</span>
+            <h3>差压 · Differential Pressure (Pa)</h3><canvas id="dpChart"></canvas>
+        </div>
+        <div class="chart-box">
+            <span class="rec-badge" id="recBadge2">● REC</span>
+            <h3>温度 · Temperature (°C)</h3><canvas id="tempChart"></canvas>
+        </div>
+    </div>
+
+    <div class="status-bar disconnected" id="statusBar">● 等待连接...</div>
+
+    <script>
+        const MAX = 500;
+        const timeLabels = [], dpData = [], tempData = [];
+        let sampleTS = [];
+
+        const chartOpts = {
+            type: 'line',
+            options: {
+                responsive: true, maintainAspectRatio: false, animation: false,
+                interaction: { intersect: false, mode: 'index' },
+                scales: {
+                    x: { display: true, grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#94a3b8', maxTicksLimit: 10 }, title: { display: true, text: '时间', color: '#94a3b8' } },
+                    y: { display: true, grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#94a3b8' } }
+                },
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: '#1e293b', titleColor: '#e2e8f0', bodyColor: '#94a3b8', borderColor: '#334155', borderWidth: 1 } }
+            }
+        };
+
+        const dpChart = new Chart(document.getElementById('dpChart'), {
+            type: 'line',
+            data: { labels: timeLabels, datasets: [{ data: dpData, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.1)', borderWidth: 2, pointRadius: 0, tension: 0.1, fill: true }] },
+            options: {
+                responsive: true, maintainAspectRatio: false, animation: false,
+                interaction: { intersect: false, mode: 'index' },
+                scales: {
+                    x: { display: true, grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#94a3b8', maxTicksLimit: 10 }, title: { display: true, text: '时间', color: '#94a3b8' } },
+                    y: {
+                        display: true, grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#94a3b8' },
+                        // 自适应范围，但始终包含 ±2 Pa 基准区
+                        afterDataLimits: function (axis) {
+                            const range = axis.max - axis.min;
+                            if (range < 4) { const mid = (axis.max + axis.min) / 2; axis.min = mid - 2; axis.max = mid + 2; }
+                        }
+                    }
+                },
+                plugins: { legend: { display: false }, tooltip: { backgroundColor: '#1e293b', titleColor: '#e2e8f0', bodyColor: '#94a3b8', borderColor: '#334155', borderWidth: 1 } }
+            }
+        });
+        const tempChart = new Chart(document.getElementById('tempChart'), { ...chartOpts, data: { labels: timeLabels, datasets: [{ data: tempData, borderColor: '#4ade80', backgroundColor: 'rgba(74,222,128,0.1)', borderWidth: 2, pointRadius: 0, tension: 0.1, fill: true }] } });
+
+        const $ = id => document.getElementById(id);
+
+        // 指数移动平均 (EMA) 滤波 — 轻量、响应快
+        const EMA_ALPHA = 0.25; // 0=最平滑(慢)  1=无滤波(快)  ← 调这里！
+        let dpFiltered = null, tempFiltered = null;
+
+        // 呼吸状态检测
+        const BREATH_THRESHOLD = 4; // Pa
+        let breathPhase = 'idle'; // 'inhale' | 'exhale' | 'idle'
+
+        function setStatus(ok) {
+            const dot = $('statusDot'), bar = $('statusBar');
+            if (ok) {
+                dot.classList.add('live');
+                bar.textContent = '● 已连接 — 实时数据流中';
+                bar.classList.replace('disconnected', 'connected');
+            } else {
+                dot.classList.remove('live');
+                bar.textContent = '● 未连接 — 重连中...';
+                bar.classList.replace('connected', 'disconnected');
+            }
+        }
+
+        function fmtTime() { return new Date().toLocaleTimeString('zh-CN', { hour12: false }); }
+
+        const OVERRANGE_THRESHOLD = 300; // Pa, 超过此值视为超量程
+        let wasOverRange = false;
+
+        function update(data) {
+            // EMA 滤波
+            if (dpFiltered === null) { dpFiltered = data.dp; tempFiltered = data.t; }
+            dpFiltered = EMA_ALPHA * data.dp + (1 - EMA_ALPHA) * dpFiltered;
+            tempFiltered = EMA_ALPHA * data.t + (1 - EMA_ALPHA) * tempFiltered;
+
+            // 记录数据
+            if (recording) {
+                recordBuffer.push({ dp: dpFiltered, t: tempFiltered, ts: Date.now() });
+            }
+
+            // 呼吸状态: 正压=吸气, 负压=呼气, |dp|<4Pa=静息
+            let newPhase;
+            if (dpFiltered > BREATH_THRESHOLD) newPhase = 'inhale';
+            else if (dpFiltered < -BREATH_THRESHOLD) newPhase = 'exhale';
+            else newPhase = 'idle';
+            if (newPhase !== breathPhase) {
+                breathPhase = newPhase;
+                const stateEl = $('breathState'), barEl = $('breathBar');
+                stateEl.className = 'breath-state ' + newPhase;
+                barEl.className = 'breath-bar ' + newPhase;
+                if (newPhase === 'inhale') stateEl.textContent = '⬆ 吸气';
+                else if (newPhase === 'exhale') stateEl.textContent = '⬇ 呼气';
+                else stateEl.textContent = '— 静息';
+            }
+
+            timeLabels.push(fmtTime());
+            dpData.push(dpFiltered);
+            tempData.push(tempFiltered);
+            while (timeLabels.length > MAX) { timeLabels.shift(); dpData.shift(); tempData.shift(); }
+
+            const absDp = Math.abs(dpFiltered);
+            const isOver = absDp >= OVERRANGE_THRESHOLD;
+
+            // 差压数值卡片
+            const dpEl = $('dpValue');
+            dpEl.textContent = dpFiltered.toFixed(1);
+            if (isOver) {
+                dpEl.classList.add('overrange');
+                dpEl.parentElement.classList.add('overrange-card');
+                if (!wasOverRange) {
+                    $('statusBar').textContent = '⚠ 差压超量程！|dp| ≥ ' + OVERRANGE_THRESHOLD + ' Pa';
+                    $('statusBar').classList.replace('connected', 'disconnected');
+                }
+            } else {
+                dpEl.classList.remove('overrange');
+                dpEl.parentElement.classList.remove('overrange-card');
+                if (wasOverRange) {
+                    $('statusBar').textContent = '● 已连接 — 实时数据流中';
+                    $('statusBar').classList.replace('disconnected', 'connected');
+                }
+            }
+            wasOverRange = isOver;
+
+            $('tempValue').textContent = tempFiltered.toFixed(1);
+            $('pointCount').textContent = timeLabels.length;
+            $('timeDisplay').textContent = fmtTime();
+            dpChart.update();
+            tempChart.update();
+
+            const now = Date.now();
+            sampleTS = sampleTS.filter(t => now - t < 3000);
+            sampleTS.push(now);
+            $('sampleRate').textContent = (sampleTS.length / 3).toFixed(1);
+        }
+
+        // ===================== 长按记录功能 =====================
+        const recordBtn = $('recordBtn');
+        const recInfo = $('recInfo');
+        let recording = false;
+        let recordBuffer = [];  // {dp, t, ts}
+        let recordStartTime = null;
+        let recordTimerInterval = null;
+
+        function startRecording() {
+            if (recording) return;
+            recording = true;
+            recordBuffer = [];
+            recordStartTime = new Date();
+            recordBtn.classList.add('recording');
+            recordBtn.textContent = '';
+            recordBtn.appendChild(Object.assign(document.createElement('span'), { className: 'rec-dot', style: 'display:block' }));
+            recordBtn.appendChild(document.createTextNode('记录中...'));
+            recInfo.classList.add('show');
+            // 图表 REC 标记
+            document.querySelectorAll('.chart-box').forEach(b => b.classList.add('recording-active'));
+            document.querySelectorAll('.rec-badge').forEach(b => b.classList.add('show'));
+            // 更新计时器
+            recordTimerInterval = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - recordStartTime.getTime()) / 1000);
+                const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+                const s = String(elapsed % 60).padStart(2, '0');
+                recInfo.textContent = '● 记录中 ' + m + ':' + s;
+            }, 250);
+            console.log('[记录] 开始采集');
+        }
+
+        async function stopRecording() {
+            if (!recording) return;
+            recording = false;
+            clearInterval(recordTimerInterval);
+            recordBtn.classList.remove('recording');
+            recordBtn.textContent = '';
+            recordBtn.appendChild(Object.assign(document.createElement('span'), { className: 'rec-dot' }));
+            recordBtn.appendChild(document.createTextNode('长按记录'));
+            recInfo.classList.remove('show');
+            // 图表 REC 标记
+            document.querySelectorAll('.chart-box').forEach(b => b.classList.remove('recording-active'));
+            document.querySelectorAll('.rec-badge').forEach(b => b.classList.remove('show'));
+
+            const endTime = new Date();
+            const elapsed = ((endTime.getTime() - recordStartTime.getTime()) / 1000).toFixed(1);
+
+            if (recordBuffer.length === 0) {
+                console.log('[记录] 无数据, 已取消');
+                return;
+            }
+
+            // 构建保存数据
+            const payload = {
+                startTime: recordStartTime.toISOString(),
+                endTime: endTime.toISOString(),
+                totalSeconds: parseFloat(elapsed),
+                totalPoints: recordBuffer.length,
+                points: recordBuffer  // [{dp, t, ts}]
+            };
+
+            try {
+                const resp = await fetch('/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await resp.json();
+                console.log('[记录] 已保存:', result.filename, '点数:', recordBuffer.length);
+                // 短暂显示提示
+                recInfo.textContent = '✓ 已保存 ' + recordBuffer.length + ' 点';
+                recInfo.classList.add('show');
+                setTimeout(() => recInfo.classList.remove('show'), 3000);
+            } catch (e) {
+                console.error('[记录] 保存失败:', e);
+                recInfo.textContent = '✗ 保存失败';
+                recInfo.classList.add('show');
+                setTimeout(() => recInfo.classList.remove('show'), 3000);
+            }
+        }
+
+        // 长按事件 (鼠标)
+        recordBtn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            startRecording();
+        });
+        recordBtn.addEventListener('mouseup', () => stopRecording());
+        recordBtn.addEventListener('mouseleave', () => stopRecording());
+
+        // 长按事件 (触屏)
+        recordBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            startRecording();
+        });
+        recordBtn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            stopRecording();
+        });
+        recordBtn.addEventListener('touchcancel', (e) => {
+            e.preventDefault();
+            stopRecording();
+        });
+
+        function connect() {
+            setStatus(false);
+            const ws = new WebSocket(`ws://${location.hostname}:${location.port}/ws`);
+            ws.onopen = () => { setStatus(true); console.log('WebSocket 已连接'); };
+            ws.onmessage = e => {
+                try { const d = JSON.parse(e.data); if (typeof d.dp === 'number') update(d); } catch (_) { }
+            };
+            ws.onclose = () => { setStatus(false); console.log('断开, 2秒后重连'); setTimeout(connect, 2000); };
+            ws.onerror = () => ws.close();
+        }
+
+        connect();
+    </script>
+</body>
+
+</html>
